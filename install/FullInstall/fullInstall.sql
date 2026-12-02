@@ -2312,7 +2312,7 @@ CREATE TABLE IF NOT EXISTS `wD_UserConnections` (
 -- Prevent full table scanes in phpBB like module
 ALTER TABLE IF EXISTS `phpbb_posts_likes` ADD INDEX `CountLikes` (`user_id`, `post_id`);
 
-ALTER TABLE `wD_UserOptions` ADD COLUMN `mapUI` enum('Point and click','Dropdown menus') NOT NULL DEFAULT 'Point and click';
+ALTER TABLE `wD_UserOptions` ADD COLUMN `mapUI` enum('Point and click','Dropdown menus','Legacy point and click') NOT NULL DEFAULT 'Point and click';
 ALTER TABLE `wD_UserOptions` CHANGE COLUMN `displayUpcomingLive` `displayUpcomingLive` enum('No','Yes') NOT NULL DEFAULT 'No';
 
 UPDATE wD_UserOptions SET mapUI = 'Point and click';
@@ -2604,7 +2604,16 @@ ALTER TABLE `wD_Games` ADD INDEX `playerTypesPhasePot` (`playerTypes`, `phase`, 
 -- -- phpbb_posts_likes with only PRIMARY KEY (post_id, user_id):
 -- ALTER TABLE `phpbb_posts_likes` ADD INDEX `user_id` (`user_id`);
 
-UPDATE `wD_Misc` SET `value` = '183' WHERE `name` = 'Version';
+UPDATE `wD_Misc` SET `value` = '184' WHERE `name` = 'Version';
+
+-- Primary keys for the tables that had none and hold FLOAT columns, so binlog replay after restoring a
+-- dump can find their rows; see install/1.84-1.85/update.sql.
+ALTER TABLE `wD_GhostRatings` ADD PRIMARY KEY (`userID`, `categoryID`);
+ALTER TABLE `wD_GhostRatingsHistory` ADD PRIMARY KEY (`userID`, `categoryID`, `yearMonth`);
+ALTER TABLE `wD_TournamentScoring` MODIFY `round` tinyint(3) unsigned NOT NULL, ADD PRIMARY KEY (`tournamentID`, `userID`, `round`);
+ALTER TABLE `wD_Backup_Games` ADD PRIMARY KEY (`id`);
+
+UPDATE `wD_Misc` SET `value` = '185' WHERE `name` = 'Version';
 
 -- Opt-in bot-only spectator games (existing games keep normal behavior).
 ALTER TABLE wD_Games ADD COLUMN allowAllBots enum('No','Yes') NOT NULL DEFAULT 'No';

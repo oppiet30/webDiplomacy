@@ -68,9 +68,16 @@ Generated from `wD_Territories`, `wD_Borders`, `wD_CoastalBorders` and the varia
   "version": "c0ffee12",
   "countries": [ { "countryID": 1, "name": "England" } ],
   "supplyCenterCount": 34, "supplyCenterTarget": 18,
+  "map": {
+    "countryColors": [ [226, 198, 158], [239, 196, 228] ],
+    "small": { "url": "variants/Classic/resources/smallmap.png", "width": 612, "height": 398,
+               "namesUrl": "variants/Classic/resources/smallmapNames.png",
+               "army": "contrib/smallarmy.png", "fleet": "contrib/smallfleet.png", "standoff": "images/icons/cross.png" },
+    "large": { "url": "variants/Classic/resources/map.png", "width": 1300, "height": 1000, "namesUrl": "…", "army": "…", "fleet": "…", "standoff": "…" }
+  },
   "territories": [
     { "id": 1, "name": "Clyde", "type": "Coast", "supply": false, "homeCountryID": null,
-      "coast": "No", "coastParentID": 1, "smallMapX": 144, "smallMapY": 165,
+      "coast": "No", "coastParentID": 1, "smallMapX": 144, "smallMapY": 165, "mapX": 299, "mapY": 336,
       "borders":        [ { "id": 2, "army": true, "fleet": true } ],
       "coastalBorders": [ { "id": 2, "army": true, "fleet": true } ] }
   ]
@@ -78,13 +85,21 @@ Generated from `wD_Territories`, `wD_Borders`, `wD_CoastalBorders` and the varia
 ```
 
 - `name` is the database name, not passed through `l_t()`, so it is a stable join key.
+- `map` (added 2026-10-23) is what a client needs to draw the map itself, as board.php's canvas board
+  (`javascript/wd/mapcanvas.js`) does: the images `map.php` draws from, for both map sizes, and the colours it
+  paints each country's land, `countryColors[0]` being neutral. `smallMapX/Y` and `mapX/Y` are where a
+  territory's unit goes on the small and large image. The images are colour-coded, each land territory one
+  colour of its own, which is how both `map.php` and the canvas recolour a territory. `libGameFiles::variantURL()`
+  rewrites a `variant.json` older than `VARIANT_FORMAT_CHANGED`, so adding fields needs no cache wipe.
 - `coast` keeps the database enum (`"No"`, `"Parent"`, `"Child"`). `coastParentID` equals `id` for
   territories that aren't child coasts, as in the database.
 - `homeCountryID` is `wD_Territories.countryID` (the starting owner), `null` for neutral.
 - Loaded by `mapID` from the variant object, which fixes the `variantID`-as-`mapID` bug.
-- Variant-specific order rules (BuildAnywhere, Modern2, ClassicChaos, Zeus5 splice extra JS into
-  the classic board) are out of scope for now: the React board and all bots only support variants
-  1, 15 and 23. The file has a reserved `"rules": {}` object for them.
+- `rules` holds the variant's departures from the standard order rules, so that a client offers what
+  the server's `userOrder*` classes accept. `rules.buildAnywhere` (bool, from the variant class's
+  `$buildAnywhere`) is true where a country may build on any supply centre it owns rather than only
+  its home centres: BuildAnywhere, Modern2, ClassicChaos. Other variant rules (Zeus5's extra build
+  site) are not described yet; the React board and all bots only support variants 1, 15 and 23.
 
 ### 2.2 `game.json`
 
@@ -131,7 +146,9 @@ Visibility rules, which follow board.php (`audit/board-php.md` section 3):
   last entry of `history.json`, a phase named `"Finished"`.
 - `isPrivate` is a boolean. The invite code hash is never selected by the generator.
 - `turnText` is `$Variant->turnAsDate($turn)`, so clients need no per-variant date logic.
-- `retreating` and `retreatingUnitID` are explicit, instead of being inferred by the client.
+- `retreating` and `retreatingUnitID` are explicit, instead of being inferred by the client. `retreating` is
+  only ever true in the Retreats phase: a territory's `retreatingUnitID` can still name the unit which retreated
+  from it during the Builds phase, and that unit is not retreating.
 
 ### 2.3 `status.json`
 
@@ -264,7 +281,7 @@ caller is the creator or a moderator, or supplies `sbToken`.
   "messages": {
     "messages": [ { "id": 88120400, "turn": 7, "phase": "Diplomacy", "timeSent": 1789769000,
                     "fromCountryID": 3, "toCountryID": 7, "message": "…" } ],
-    "cursor": 1789775990
+    "cursor": 1789775990, "truncated": false, "fromTurn": null
   },
   "hiddenMembers": null
 }
@@ -288,7 +305,10 @@ caller is the creator or a moderator, or supplies `sbToken`.
   messages addressed to the country. Global messages are in `messages.json`. Membership is checked
   **before** the Redis last-message-time short-circuit. Clients pass `cursor` as the next
   `messagesSince` and dedupe by `id`; `cursor` trails the clock by a few seconds so a message
-  committed late is not skipped.
+  committed late is not skipped. At most `PlayerContext::MESSAGE_LIMIT` (2,000) messages are
+  returned, the newest. When there were more, `truncated` is `true` and the list holds only
+  whole turns from `fromTurn` on (unless one turn alone is over the limit, which is then kept in
+  part); otherwise `truncated` is `false` and `fromTurn` is `null`.
 - API-key callers read `wD_GameMessages_Redacted` unless
   `Config::$allowBotsAccessToUnredactedMessages`, as `game/status` does today (open question 9.3).
 - `hiddenMembers`: for a moderator who is not in the game, or a director, in a game whose
@@ -506,8 +526,14 @@ P = `game/playercontext`, X = dropped (no consumer reads it).
    is still how production runs.
 4. **Moderators in the new board.** `hiddenMembers` is specified but could be left out of the first
    version, leaving moderators on board.php.
-5. **Guests.** Files are world-readable, so logged-out visitors could get a read-only board with
-   no API call and no live updates. Wanted?
+5. **Guests.** Done for the `/game/` board on 2026-11-18. board.php has sent logged-out visitors
+   to that board since 2023, where the API refused them and they were left looking at an empty map.
+   When `game/playercontext` answers 401 while a game is loading, the board (`guestContext()` in
+   `game-src/src/utils/api/gameSource.ts`) now builds a spectator's context from `game.json` and
+   reads the four files through `gamefile.php`: a read-only board with no orders, no private
+   messages and no live updates, as a logged-in spectator sees it. The route itself still refuses
+   them. Still open: board.php's canvas board (`Game::useCanvasBoard()` sends guests to the map
+   image), and sandbox games, which a guest can only see through board.php with the `sbToken` link.
 
 ## 10. Status, 2026-09-19
 
@@ -632,3 +658,27 @@ Later still, after the first staging deploy of all of the above:
   does the new steps. `deploySSE()` now also stops if `npm ci` fails instead of killing a working
   server and starting one that can't load its dependencies, which is what happened on staging when
   `sse-server/node_modules` turned out to be owned by another user.
+
+### 2026-10-23: the classic board reads and writes through the same sources
+
+board.php now uses the files and `game/playercontext` for everything its JavaScript does, as the `/game/` board
+does, through the modules in `javascript/wd/` (see `doc/javascript.txt`):
+
+- **Press.** The server-rendered chatbox and `message.php` are gone. `wD.Chat` draws the panel from
+  `messages.json` and the player's messages from `game/playercontext`, sends with `game/sendmessage` and marks
+  tabs read with `game/messagesseen`. The messages are kept in `localStorage` per game and country with the
+  `cursor`, so a later visit asks only for `messagesSince` the cursor, and a "Show: last N turns" filter
+  (`messageTurns`) limits how far back the first load goes. `game/sendmessage` now returns each message's `id`
+  and `phase`, and lets a moderator (through their session) or the game's director post to everyone as
+  country 0, named, as the chatbox did.
+- **Live updates.** `wD.Live` is the SSE listener, connected for every logged-in viewer (spectators get the
+  game's channel with their context's `sseAuth`), telling the server what the page has with `have=` and
+  `since=`. The "Game has been processed" notice at the top of the page is a toast at the bottom-left
+  (`wD.Toast`); the map image and drop-down form still need a reload, which the toast offers.
+- **The canvas board.** A third map UI option, "Legacy point and click" (`wD_UserOptions.mapUI`, 1.84), or
+  `board.php?view=canvas`, replaces the map image and the drop-down form with `wD.CanvasBoard`: a `wD.MapCanvas`
+  drawn from `variant.json`'s new `map` block and the game's files, phase navigation over `history.json`,
+  order entry by clicking (`wD.OrderEntry`, with `wD.LegalOrders` a port of the `/game/` board's
+  precomputeLegalOrders to any variant) and saving through `ajax.php` with the context from
+  `game/playercontext`, so a sandbox game works as it does on the `/game/` board. The renderer and order
+  entry know nothing about the page, so the sandbox set-up and registration pages can use them later.

@@ -158,3 +158,61 @@ ajax.php
 	orders/form.js interacts with ajax.php to submit orders, using JSON token data to authenticate
 	as a certain country with control over certain orders without having to authenticate the user
 	first.
+
+wd/
+	The classic board's newer JavaScript, written against the game's public JSON files and the
+	game/playercontext API route (doc/gamedata/02-spec.md), the same sources the /game/ board uses.
+	Plain scripts, one global namespace (wD), no Prototype dependence; each file is one module which
+	says at the top what it does and how it is used. board.php includes them all and calls
+	wD.Board.init() from the footer.
+wd/toast.js
+	- wD.Toast: notices stacked at the bottom-left of the page ("Game processed", "New message").
+wd/gamesource.js
+	- wD.GameSource: loads game/playercontext and the versioned files, keeps the player's messages in
+		localStorage and asks only for new ones, sends messages, saves orders through ajax.php.
+wd/live.js
+	- wD.Live: the server-sent events connection; emits files / message / processed / gap.
+wd/chat.js
+	- wD.Chat: the press panel, drawn with the markup and styles the server-rendered chatbox had
+		(tabs, member bar, messages, send box, Mark unread), showing the last few turns and bringing in
+		earlier ones as the reader scrolls to the top (or until the box is full); marks the open tab's
+		messages seen as they are shown, except on the tab "Mark unread" was just used on, which keeps
+		its envelope until a tab is next opened. A message arriving while the page is open, for a tab
+		which isn't, gets a toast if the tabs (where its envelope appears) aren't on screen; unread and
+		earlier messages found by a load don't.
+wd/variantmap.js
+	- wD.VariantMap: variant.json with the lookups a board needs (provinces, coasts, borders, images,
+		rules).
+wd/legalorders.js
+	- wD.LegalOrders: which orders each unit may be given this phase, for any variant (builds on any
+		owned centre where variant.json's rules.buildAnywhere says so). Convoys are found by searching
+		the fleets at sea outwards, giving one path per destination (the shortest for an army; for a
+		fleet, one running through it), never by listing every chain: with twenty-odd fleets at sea
+		together, as in a World game, there are a million chains and the page took a minute to open.
+wd/mapcanvas.js
+	- wD.MapCanvas: draws the map on a canvas exactly as map.php / map/drawMap.php draw it (the same
+		images at their own size, the same colours, arrows, flags and markers), tints whole territories
+		for highlights, and says which territory a click landed on. composeMoves() and previewOps()
+		turn a turn's archived moves or the orders being entered into what to draw, as map.php's two
+		loops do. Game-agnostic: the sandbox set-up and registration pages can use it.
+wd/orderentry.js
+	- wD.OrderEntry: clicks into orders, as the /game/ board does it (unit, then Hold / Move /
+		Support / Convoy, then the targets; builds and retreats), and the orders as ajax.php wants them.
+wd/canvasboard.js
+	- wD.CanvasBoard: the "Legacy point and click" board, laid out as the map image was: the small
+		map, the same history icons stepping a turn at a time, the Save / Ready buttons under them,
+		the large map over the page with its own bar, a Preview icon switching the latest map between
+		the last moves and the player's own orders, and live updates (which leave alone the orders
+		being entered, unsaved or only part-way entered, unless the phase changed). Save is grey unless there are
+		changes to save, a Builds phase says how many builds or disbands there are and how many are
+		placed, and a finished game's latest map is its last turn from history.json (game.json has no
+		board by then). In Diplomacy and Retreats the player's units which have no order yet are
+		circled in orange, with a line under the icons counting them, until the orders are readied.
+		As the server makes every Diplomacy order a Hold, "no order yet" means not ordered on this
+		page and not saved from this browser this phase (localStorage wdGivenOrders.<gameID>); a
+		phase saved from elsewhere counts as all ordered.
+wd/board.js
+	- wD.Board: wires the above up for board.php; exposes wD.page for the console. When the game
+		moves on to a new phase it refreshes the page after a few seconds (a toast offers to stay),
+		waiting while the user is writing in any text field; a page drawn for a POST is refreshed
+		by loading board.php?gameID=N (config.reloadURL), not by posting the form again.
