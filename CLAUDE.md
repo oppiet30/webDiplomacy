@@ -32,7 +32,7 @@ webDiplomacy is a web-based Diplomacy game platform built with PHP and MySQL, fe
 ## Development Commands
 
 ### PHP Backend
-- **Setup**: Use Docker with `docker-compose up -d` for development
+- **Setup**: Use Docker: `docker compose --profile core up -d` (add `--profile dev` for mailhog and phpmyadmin; `--profile reactdev` runs the board's hot-reload dev server). Profiles are documented at the top of `docker-compose.yml`
 - **Database**: Install using `install/FullInstall/fullInstall.sql`
 - **Configuration**: Copy `config.sample.php` to `config.php`
 - **Dependencies**: Run `composer update` to install PHP dependencies
@@ -40,8 +40,8 @@ webDiplomacy is a web-based Diplomacy game platform built with PHP and MySQL, fe
 ### React Frontend (game-src/)
 - **Install**: `npm install`
 - **Development**: `npm start` (starts dev server)
-- **Build**: `npm run build` (outputs to `../game` directory)
-- **Test**: `npm test`
+- **Build**: `npm run build` (outputs to `../game`; the script shells out to `php` and `md5sum`, so PHP must be on the PATH)
+- **Test**: `npm test`; for one run of one file, `CI=true npm test -- src/tests/<file>` (add `-t '<name>'` to pick a test)
 - **Lint**: Uses ESLint with Airbnb config
 - In docker: `docker compose --profile build up game-build`
 
@@ -80,6 +80,26 @@ webDiplomacy is a web-based Diplomacy game platform built with PHP and MySQL, fe
 - Manual/forced deploy (e.g. after a failed build): run `sudo -u www-data php gitpull.php FORCEALL`
   from the production webroot to force the board rebuild, the SSE restart and the phpBB overlay
   without new commits.
+
+## Things that need reading several files to understand
+
+- **Every page request is one REPEATABLE READ transaction** (`doc/locking.txt`, flagged as partly out
+  of date). Pages see a frozen snapshot; code that UPDATEs must take care over row order to avoid
+  deadlocks.
+- **Variants** are not just data: each `variants/<Name>/variant.php` can override classes in
+  `variants/<Name>/classes/` (e.g. the adjudicator, order and unit classes) so a variant can change
+  behaviour anywhere. Read `doc/variants.txt` before touching one. Installing a variant runs its `install.php`.
+- **Request flow**: pages include `header.php` (global setup, auth, DB, transaction), then use
+  `lib/` static helpers (`libHTML`, `libAuth`, `libTime`...) and `objects/`. `board.php` plus `board/`
+  renders a game; `ajax.php`/`api.php`/`api/` serve the other clients.
+- **Game data for the React board** comes from public JSON files and `game/playercontext`, not from
+  the PHP board pages. The format is specified in `doc/gamedata/02-spec.md`.
+- **Gamemaster**: `gamemaster.php` plus `gamemaster/` processes games, and `backgroundTasks.php` does
+  periodic housekeeping. It is driven by `sse-server/server.js`, not cron.
+- **`doc/gotchas.txt`** lists schema and logic quirks. Notably, a member's final status has a priority
+  (Defeated > Left > Survived/Drawn/Won), unit-placement orders store the territory in `toTerr` in
+  `wD_Orders` but in `terr` in the moves archive, and during Diplomacy the map shown is the previous turn's.
+- Other design notes: `doc/layout-code.txt`, `doc/layout-database.txt`, `doc/security.txt`.
 
 ## Database Schema
 
