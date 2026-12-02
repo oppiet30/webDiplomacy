@@ -69,6 +69,11 @@ function error_handler($errno, $errstr, $errfile=false, $errline=false, $errcont
 		return true;
 	}
 
+	// PHP 8.5 warns when list() destructures false, which is what the while( list(...) = $DB->tabl_row() )
+	// loops all over the code do when tabl_row() runs out of rows. The loop ends correctly either way.
+	if( $errno == E_WARNING && $errstr == 'Cannot use bool as array' )
+		return true;
+
 	if ( defined('ERROR') )
 		define('ERRORINERROR',true);
 	else
