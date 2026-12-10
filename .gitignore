@@ -51,3 +51,4 @@ scratchpad/
 *.md
 !README.md
 !CLAUDE.md
+!SECURITY.md
