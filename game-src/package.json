@@ -100,7 +100,7 @@
   "overrides": {
     "@svgr/webpack": "^6.5.1",
     "nth-check": "^2.1.1",
-    "node-forge": "^1.4.4",
+    "node-forge": "^1.5.0",
     "underscore": "^1.13.8",
     "postcss": "^8.5.23",
     "serialize-javascript": "^7.1.3",
